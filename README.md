@@ -5,8 +5,13 @@
 [![Python](https://img.shields.io/badge/Python-%E2%89%A53.9-3776AB.svg)](pyproject.toml)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Official PyTorch implementation of **HiST: A Hierarchical Sparse Transformer for
-Cross-Modal Spatial Transcriptomics Modeling** (ICML 2026).
+**HiST (Hierarchical Sparse Transformer)** is a PyTorch framework for predicting
+spatial gene expression from H&E histology images.
+
+HiST combines sparse attention, a multiscale encoder-decoder, and slide-level
+context to predict gene expression at measured spatial transcriptomics (ST)
+locations. It supports precomputed pathology foundation model embeddings,
+frozen image encoders, LoRA adaptation, and end-to-end fine-tuning.
 
 <p align="center">
   <img
@@ -16,16 +21,15 @@ Cross-Modal Spatial Transcriptomics Modeling** (ICML 2026).
   >
 </p>
 
-HiST predicts spatial gene expression from co-registered H&E histology patches.
-It models measured spatial-transcriptomics (ST) sites as a sparse field on a compact
-two-dimensional lattice, builds multiscale context with a sparse encoder-decoder,
-and avoids materializing background tokens.
+Official implementation of **HiST: A Hierarchical Sparse Transformer for
+Cross-Modal Spatial Transcriptomics Modeling**.
 
 > [Paper](https://arxiv.org/abs/2606.14251) ·
 > [OpenReview](https://openreview.net/forum?id=ptbzlHzmEv) ·
 > [Preprocessed Data (Google Drive)](https://drive.google.com/drive/folders/1N7yNi_QigARVNeOuxuzFia53UUTspAPd?usp=sharing) ·
 > [ST preprocessing](https://github.com/wwyi1828/PatchPreprocess#gene-and-morphology-preprocessing) ·
-> [SPAN](https://github.com/wwyi1828/SPAN)
+> [SPAN](https://github.com/wwyi1828/SPAN) ·
+> [FAQ](#frequently-asked-questions)
 
 ## Highlights
 
@@ -56,6 +60,7 @@ and avoids materializing background tokens.
 - [Implementation guide](#implementation-guide)
 - [Configuration reference](#configuration-reference)
 - [Repository map](#repository-map)
+- [Frequently asked questions](#frequently-asked-questions)
 - [Citation and acknowledgements](#citation-and-acknowledgements)
 - [License](#license)
 
@@ -619,6 +624,64 @@ to inspect every setting. The primary experiment controls are:
 | [`lib/backbones/`](lib/backbones) | Raw-patch UNI encoder, pixel augmentation, and LoRA injection. |
 | [`lib/utils/`](lib/utils) | Coordinate augmentation, fold splitting, metrics, and result logging. |
 | [`assets/`](assets) | README figures exported from the HiST manuscript. |
+
+## Frequently Asked Questions
+
+### How can I predict spatial gene expression from H&E images?
+
+Align one H&E patch or patch embedding with each spot coordinate. With a
+trained [PredictionModel](tasks/gene_prediction/model.py), call
+`log_prediction = model(coords, features)` to get one log-expression vector per spot.
+Use `log_prediction.expm1().clamp_min(0)` to convert the output to the linear
+scale used for evaluation.
+
+### How does HiST compare with BLEEP, ST-Net, and STFlow?
+
+Across 11 datasets with four-fold cross-validation by slide, HiST averaged
+0.34 R² and 0.59 Pearson correlation (PCC). The corresponding R² and PCC
+averages were 0.23 and 0.52 for BLEEP, 0.14 and 0.37 for ST-Net, and
+0.27 and 0.54 for STFlow. See [Table 2 of the paper](https://arxiv.org/pdf/2606.14251#page=8)
+for individual datasets and standard deviations.
+
+### Does HiST require spatial transcriptomics data at inference time?
+
+The trained model needs spot coordinates and aligned image inputs. It can
+predict without measured gene expression values. The [training and evaluation
+pipeline](#training-and-outputs) still expects expression targets to compute
+losses and metrics.
+
+### Can HiST predict gene expression at unmeasured locations?
+
+The released pipeline predicts only at the supplied ST sites. It does not
+select new locations or interpolate a dense expression map between spots.
+The paper evaluates predictions at measured sites.
+
+### Can I use HiST with pretrained UNI embeddings?
+
+Yes. The defaults are `patch_backbone=UNI` and `model.train_mode=precomputed`.
+Place the embeddings in [`imge_UNI/`](#directory-layout) and keep the rows
+aligned with the spot coordinates and expression targets.
+
+### How can I train HiST on HEST-1k?
+
+Use the [preprocessed datasets or prepare HEST-1k slides](#data-preparation)
+with PatchPreprocess. Set `HIST_DATA_ROOT` to the processed data directory,
+then run the [quick start](#quick-start) for one fold or the
+[Hydra multirun](#inspecting-configurations-and-sweeps) for all four folds.
+
+### Does HiST support LoRA fine-tuning?
+
+Yes. Use raw patches in `imge_RAW/`, set `UNI_WEIGHTS` to the pretrained
+weights, and choose `model.train_mode=lora`. This trains adapters on the
+UNI attention query and key projections alongside the spatial model and
+gene prediction head. See [patch-encoder modes](#patch-encoder-modes).
+
+### How does HiST scale to large tissue sections?
+
+HiST groups nearby spots into attention windows and uses global tokens for
+slide-level context. This avoids building a full spot-by-spot attention
+matrix. Keep lattice coordinates compact because some [spatial operators](#implementation-guide)
+allocate index maps covering the coordinate bounding box.
 
 ## Citation and acknowledgements
 
